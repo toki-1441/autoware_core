@@ -1,0 +1,5 @@
+<library path="vehicle_model_test_plugin">
+  <class name="test/Ackermann" type="autoware::vehicle_info_utils::test::AckermannPlugin" base_class_type="autoware::vehicle_info_utils::VehicleModelPlugin">
+    <description>A minimal Ackermann factory for tests.</description>
+  </class>
+</library>

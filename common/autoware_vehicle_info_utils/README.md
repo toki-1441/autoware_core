@@ -59,6 +59,37 @@ Include `autoware/vehicle_info_utils/vehicle_kinematics.hpp` and call `autoware:
 
 The three `VehicleInfo::calc*` curvature/steering methods delegate to that library. `calcCurvatureFromSteerAngle` additionally retains its existing error log and NaN result for wheel bases below `1e-6` meters.
 
+## Vehicle model selection
+
+Include `autoware/vehicle_info_utils/vehicle_model.hpp` and create a model once during node
+initialization:
+
+```cpp
+auto model = autoware::vehicle_kinematics::create_vehicle_model(node);
+const auto steering = model->steer_angle_from_curvature(0.1);
+const auto polygons = model->footprints(autoware::vehicle_kinematics::State{});
+```
+
+`create_vehicle_model(info)` always creates the built-in `AckermannModel` from `VehicleInfo`.
+The node template accepts either a ROS node or a compatible node wrapper. It reads vehicle information through `VehicleInfoUtils` and declares the string
+parameter `vehicle_model_plugin` with default `""` if it is not already declared. Empty selects
+Ackermann; a nonempty value is a pluginlib lookup name. Selection happens at creation time.
+Loading failures and null model results throw an exception containing that lookup name.
+
+To supply a model, derive from `autoware::vehicle_info_utils::VehicleModelPlugin` and implement
+`create(const VehicleInfo &, const VehicleModelParameterReader &)`, returning a
+`std::shared_ptr<const VehicleModel>`. The reader provides `get_double`, `get_int`, `get_bool`,
+`get_string`, and `get_double_array` callbacks. Each callback reads a parameter by name,
+declaring it without a default if necessary, and throws when it is unset or has the wrong type.
+For example, `parameters.get_double("model.wheel_base")` reads a model-specific wheel base.
+Export the class with `PLUGINLIB_EXPORT_CLASS` using that base class, describe it in a plugin XML
+file, and register the XML in CMake with
+`pluginlib_export_plugin_description_file(autoware_vehicle_info_utils plugins.xml)`.
+Set `vehicle_model_plugin` to the XML class name. The factory retains the model, plugin instance,
+and loader together so the library remains loaded until the last returned model owner releases it.
+The reader callbacks refer to the original node. Read model parameters during `create` and store
+the resulting values; do not invoke callbacks after the node has been destroyed.
+
 ## Assumptions / Known limits
 
 TBD.
