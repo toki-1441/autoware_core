@@ -18,6 +18,7 @@
 #include "autoware/velocity_smoother/resample.hpp"
 #include "rclcpp/rclcpp.hpp"
 
+#include <autoware/vehicle_kinematics/vehicle_model.hpp>
 #include <autoware_utils_debug/time_keeper.hpp>
 
 #include "autoware_planning_msgs/msg/trajectory_point.hpp"
@@ -93,6 +94,7 @@ public:
   double getMaxJerk() const;
   double getMinJerk() const;
 
+  void setVehicleModel(std::shared_ptr<const vehicle_kinematics::VehicleModel> model);
   void setWheelBase(const double wheel_base);
   void setMaxAccel(const double max_acceleration);
   void setMaxJerk(const double max_jerk);
@@ -128,6 +130,7 @@ public:
     const std::vector<std::pair<double, double>> steer_rate_velocity_ratio_limits) const;
 
 protected:
+  std::shared_ptr<const vehicle_kinematics::VehicleModel> vehicle_model_;
   BaseParam base_param_;
   mutable std::shared_ptr<autoware_utils_debug::TimeKeeper> time_keeper_{nullptr};
 };

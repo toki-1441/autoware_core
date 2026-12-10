@@ -19,6 +19,7 @@
 #include "autoware/velocity_smoother/smoother/l2_pseudo_jerk_smoother.hpp"
 #include "autoware/velocity_smoother/smoother/linf_pseudo_jerk_smoother.hpp"
 
+#include <autoware/vehicle_info_utils/vehicle_model.hpp>
 #include <autoware_vehicle_info_utils/vehicle_info_utils.hpp>
 
 #include <algorithm>
@@ -55,6 +56,7 @@ VelocitySmootherNode::VelocitySmootherNode(const rclcpp::NodeOptions & node_opti
 
   // create smoother
   setupSmoother(wheelbase_);
+  smoother_->setVehicleModel(vehicle_kinematics::create_vehicle_model(*this));
 
   // publishers, subscribers
   pub_trajectory_ = create_publisher<Trajectory>("~/output/trajectory", 1);
