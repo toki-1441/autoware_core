@@ -35,6 +35,7 @@ if(BUILD_TESTING)
   ament_add_ros_isolated_gtest(test_${PROJECT_NAME}
   test/test_lanelet2_plugins_default_planner.cpp
   test/test_utility_functions.cpp
+  test/test_vehicle_model.cpp
   )
   target_link_libraries(test_${PROJECT_NAME}
     ${PROJECT_NAME}_lanelet2_plugins

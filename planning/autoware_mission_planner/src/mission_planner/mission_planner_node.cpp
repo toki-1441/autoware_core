@@ -14,6 +14,7 @@
 
 #include "mission_planner_node.hpp"
 
+#include <autoware/vehicle_info_utils/vehicle_model.hpp>
 #include <autoware_utils_math/unit_conversion.hpp>
 #include <autoware_vehicle_info_utils/vehicle_info_utils.hpp>
 
@@ -55,6 +56,7 @@ MissionPlannerConfig create_mission_planner_config(rclcpp::Node & node)
     node.declare_parameter<bool>("check_footprint_inside_lanes");
 
   config.vehicle_info = autoware::vehicle_info_utils::VehicleInfoUtils(node).getVehicleInfo();
+  config.vehicle_model = vehicle_kinematics::create_vehicle_model(node);
   return config;
 }
 }  // namespace

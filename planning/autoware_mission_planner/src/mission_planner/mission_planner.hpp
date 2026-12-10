@@ -61,6 +61,7 @@ struct MissionPlannerConfig
   ArrivalCheckerThreshold arrival_checker_threshold;
   lanelet2::DefaultPlannerParameters default_planner_parameters;
   autoware::vehicle_info_utils::VehicleInfo vehicle_info;
+  std::shared_ptr<const vehicle_kinematics::VehicleModel> vehicle_model{};
 };
 
 struct SetLaneletRouteResult

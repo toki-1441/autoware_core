@@ -21,6 +21,7 @@
 #include <autoware/lanelet2_utils/nn_search.hpp>
 #include <autoware/motion_utils/trajectory/trajectory.hpp>
 #include <autoware/route_handler/route_handler.hpp>
+#include <autoware/vehicle_info_utils/vehicle_model.hpp>
 #include <autoware_lanelet2_extension/utility/query.hpp>
 #include <autoware_lanelet2_extension/visualization/visualization.hpp>
 #include <autoware_utils_geometry/geometry.hpp>
@@ -40,7 +41,10 @@
 #include <lanelet2_core/geometry/BoundingBox.h>
 #include <lanelet2_core/geometry/Lanelet.h>
 
+#include <algorithm>
 #include <limits>
+#include <memory>
+#include <utility>
 #include <vector>
 
 namespace autoware::mission_planner::lanelet2
@@ -77,7 +81,20 @@ lanelet::ConstLanelets get_lanelets_to(
 DefaultPlanner::DefaultPlanner(
   const DefaultPlannerParameters & param,
   const autoware::vehicle_info_utils::VehicleInfo & vehicle_info)
-: vehicle_info_(vehicle_info), is_graph_ready_(false), param_(param)
+: DefaultPlanner(param, vehicle_info, vehicle_kinematics::create_vehicle_model(vehicle_info))
+{
+}
+
+DefaultPlanner::DefaultPlanner(
+  const DefaultPlannerParameters & param,
+  const autoware::vehicle_info_utils::VehicleInfo & vehicle_info,
+  std::shared_ptr<const vehicle_kinematics::VehicleModel> vehicle_model)
+: vehicle_info_(vehicle_info),
+  is_graph_ready_(false),
+  param_(param),
+  vehicle_model_(
+    vehicle_model ? std::move(vehicle_model)
+                  : vehicle_kinematics::create_vehicle_model(vehicle_info))
 {
 }
 
@@ -146,23 +163,39 @@ visualization_msgs::msg::MarkerArray DefaultPlanner::visualize_debug_footprint(
     autoware_utils_visualization::create_marker_color(0.99, 0.99, 0.2, 1.0));
   marker.lifetime = rclcpp::Duration::from_seconds(2.5);
 
-  marker.points.push_back(
-    autoware_utils_geometry::create_point(goal_footprint[0][0], goal_footprint[0][1], 0.0));
-  marker.points.push_back(
-    autoware_utils_geometry::create_point(goal_footprint[1][0], goal_footprint[1][1], 0.0));
-  marker.points.push_back(
-    autoware_utils_geometry::create_point(goal_footprint[2][0], goal_footprint[2][1], 0.0));
-  marker.points.push_back(
-    autoware_utils_geometry::create_point(goal_footprint[3][0], goal_footprint[3][1], 0.0));
-  marker.points.push_back(
-    autoware_utils_geometry::create_point(goal_footprint[4][0], goal_footprint[4][1], 0.0));
-  marker.points.push_back(
-    autoware_utils_geometry::create_point(goal_footprint[5][0], goal_footprint[5][1], 0.0));
-  marker.points.push_back(marker.points.front());
+  for (const auto & point : goal_footprint) {
+    marker.points.push_back(autoware_utils_geometry::create_point(point.x(), point.y(), 0.0));
+  }
 
+  if (!marker.points.empty() && marker.points.front() != marker.points.back()) {
+    marker.points.push_back(marker.points.front());
+  }
   msg.markers.push_back(marker);
 
   return msg;
+}
+
+visualization_msgs::msg::MarkerArray DefaultPlanner::visualize_debug_footprints(
+  const std::vector<autoware_utils_geometry::Polygon2d> & goal_footprints)
+{
+  MarkerArray result;
+  for (const auto & polygon : goal_footprints) {
+    auto markers = visualize_debug_footprint(polygon.outer());
+    markers.markers.front().id = static_cast<int>(result.markers.size());
+    result.markers.push_back(markers.markers.front());
+  }
+  return result;
+}
+
+bool DefaultPlanner::check_goal_footprints_inside_lanes(
+  const lanelet::ConstLanelets & lanelets_near_goal,
+  const std::vector<autoware_utils_geometry::Polygon2d> & goal_footprints) const
+{
+  return std::all_of(
+    goal_footprints.begin(), goal_footprints.end(),
+    [this, &lanelets_near_goal](const auto & polygon) {
+      return check_goal_footprint_inside_lanes(lanelets_near_goal, polygon);
+    });
 }
 
 bool DefaultPlanner::check_goal_footprint_inside_lanes(
@@ -260,19 +293,24 @@ DefaultPlanner::GoalValidationResult DefaultPlanner::is_goal_valid(
     closest_lanelet_to_goal, vehicle_info_.max_longitudinal_offset_m, false, route_handler_);
   lanelets_near_goal.insert(lanelets_near_goal.end(), next_lanelets.begin(), next_lanelets.end());
 
-  const autoware_utils_geometry::LinearRing2d goal_footprint =
-    vehicle_info_.createFootprint(0.0, goal);
-
-  const auto polygon_footprint = convert_linear_ring_to_polygon(goal_footprint);
+  auto goal_footprints = vehicle_model_->footprints(vehicle_kinematics::State{});
+  const auto transform = autoware_utils_geometry::pose2transform(goal);
+  for (auto & polygon : goal_footprints) {
+    polygon.outer() = autoware_utils_geometry::transform_vector(polygon.outer(), transform);
+    boost::geometry::correct(polygon);
+  }
+  // The legacy debug result represents a single ring; containment uses every body.
+  const std::optional<autoware_utils_geometry::LinearRing2d> goal_footprint =
+    goal_footprints.empty() ? std::nullopt : std::make_optional(goal_footprints.front().outer());
 
   // check if goal footprint exceeds lane when the goal isn't in parking_lot
   if (
     param_.check_footprint_inside_lanes &&
-    !check_goal_footprint_inside_lanes(lanelets_near_goal, polygon_footprint) &&
+    !check_goal_footprints_inside_lanes(lanelets_near_goal, goal_footprints) &&
     !is_in_parking_lot(
       lanelet::utils::query::getAllParkingLots(route_handler_.getLaneletMapPtr()),
       experimental::lanelet2_utils::from_ros(goal.position))) {
-    return {false, goal_footprint, "Goal's footprint exceeds lane!"};
+    return {false, goal_footprint, "Goal's footprint exceeds lane!", goal_footprints};
   }
 
   if (is_in_lane(closest_lanelet_to_goal, goal_lanelet_pt)) {
@@ -284,7 +322,7 @@ DefaultPlanner::GoalValidationResult DefaultPlanner::is_goal_valid(
 
     const double th_angle = autoware_utils_math::deg2rad(param_.goal_angle_threshold_deg);
     if (std::abs(angle_diff) < th_angle) {
-      return {true, goal_footprint, std::nullopt};
+      return {true, goal_footprint, std::nullopt, goal_footprints};
     }
   }
 
@@ -292,13 +330,15 @@ DefaultPlanner::GoalValidationResult DefaultPlanner::is_goal_valid(
   const auto parking_spaces =
     lanelet::utils::query::getAllParkingSpaces(route_handler_.getLaneletMapPtr());
   if (is_in_parking_space(parking_spaces, goal_lanelet_pt)) {
-    return {true, goal_footprint, std::nullopt};
+    return {true, goal_footprint, std::nullopt, goal_footprints};
   }
 
   // check if goal is in parking lot
   const auto parking_lots =
     lanelet::utils::query::getAllParkingLots(route_handler_.getLaneletMapPtr());
-  return {is_in_parking_lot(parking_lots, goal_lanelet_pt), goal_footprint, std::nullopt};
+  return {
+    is_in_parking_lot(parking_lots, goal_lanelet_pt), goal_footprint, std::nullopt,
+    goal_footprints};
 }
 
 DefaultPlanner::PlanResult DefaultPlanner::plan(const RoutePoints & points)
@@ -335,11 +375,15 @@ DefaultPlanner::PlanResult DefaultPlanner::plan(const RoutePoints & points)
   if (!goal_validation_result.is_valid) {
     const auto warning_message = goal_validation_result.warning_message.value_or("") +
                                  "Goal is not valid! Please check position and angle of goal_pose";
-    return {route_msg, goal_validation_result.goal_footprint, warning_message};
+    return {
+      route_msg, goal_validation_result.goal_footprint, warning_message,
+      goal_validation_result.goal_footprints};
   }
 
   if (route_handler::RouteHandler::isRouteLooped(route_sections)) {
-    return {route_msg, goal_validation_result.goal_footprint, "Loop detected within route!"};
+    return {
+      route_msg, goal_validation_result.goal_footprint, "Loop detected within route!",
+      goal_validation_result.goal_footprints};
   }
 
   const auto refined_goal = refine_goal_height(goal_pose, route_sections);
@@ -348,7 +392,9 @@ DefaultPlanner::PlanResult DefaultPlanner::plan(const RoutePoints & points)
   route_msg.start_pose = points.front();
   route_msg.goal_pose = refined_goal;
   route_msg.segments = route_sections;
-  return {route_msg, goal_validation_result.goal_footprint, std::nullopt};
+  return {
+    route_msg, goal_validation_result.goal_footprint, std::nullopt,
+    goal_validation_result.goal_footprints};
 }
 
 geometry_msgs::msg::Pose DefaultPlanner::refine_goal_height(

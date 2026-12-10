@@ -71,7 +71,7 @@ MissionPlanner::MissionPlanner(
 : arrival_checker_(config.arrival_checker_threshold),
   planner_(
     std::make_shared<lanelet2::DefaultPlanner>(
-      config.default_planner_parameters, config.vehicle_info)),
+      config.default_planner_parameters, config.vehicle_info, config.vehicle_model)),
   map_frame_(config.map_frame),
   tf_buffer_(tf_buffer),
   odometry_(nullptr),
@@ -271,7 +271,10 @@ SetWaypointRouteResult MissionPlanner::set_waypoint_route(const SetWaypointRoute
   const auto waypoint_plan_result = create_waypoint_route(req, transform_to_map);
   const auto & route = waypoint_plan_result.route;
 
-  if (waypoint_plan_result.goal_footprint) {
+  if (waypoint_plan_result.goal_footprints) {
+    result.goal_footprint_marker =
+      lanelet2::DefaultPlanner::visualize_debug_footprints(*waypoint_plan_result.goal_footprints);
+  } else if (waypoint_plan_result.goal_footprint) {
     result.goal_footprint_marker =
       lanelet2::DefaultPlanner::visualize_debug_footprint(*waypoint_plan_result.goal_footprint);
   }

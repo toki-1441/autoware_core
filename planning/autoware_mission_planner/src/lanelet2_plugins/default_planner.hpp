@@ -16,6 +16,7 @@
 #define LANELET2_PLUGINS__DEFAULT_PLANNER_HPP_
 
 #include <autoware/route_handler/route_handler.hpp>
+#include <autoware/vehicle_kinematics/vehicle_model.hpp>
 #include <autoware_utils_geometry/geometry.hpp>
 #include <autoware_vehicle_info_utils/vehicle_info_utils.hpp>
 
@@ -27,6 +28,7 @@
 #include <lanelet2_routing/RoutingGraph.h>
 #include <lanelet2_traffic_rules/TrafficRulesFactory.h>
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -56,11 +58,16 @@ public:
     LaneletRoute route;
     std::optional<autoware_utils_geometry::LinearRing2d> goal_footprint;
     std::optional<std::string> warning_message;
+    std::optional<std::vector<autoware_utils_geometry::Polygon2d>> goal_footprints{};
   };
 
   DefaultPlanner(
     const DefaultPlannerParameters & param,
     const autoware::vehicle_info_utils::VehicleInfo & vehicle_info);
+  DefaultPlanner(
+    const DefaultPlannerParameters & param,
+    const autoware::vehicle_info_utils::VehicleInfo & vehicle_info,
+    std::shared_ptr<const vehicle_kinematics::VehicleModel> vehicle_model);
 
   void set_map(const LaneletMapBin & msg);
   [[nodiscard]] bool ready() const;
@@ -70,6 +77,8 @@ public:
   [[nodiscard]] MarkerArray visualize(const LaneletRoute & route) const;
   [[nodiscard]] static MarkerArray visualize_debug_footprint(
     autoware_utils_geometry::LinearRing2d goal_footprint);
+  [[nodiscard]] static MarkerArray visualize_debug_footprints(
+    const std::vector<autoware_utils_geometry::Polygon2d> & goal_footprints);
   autoware::vehicle_info_utils::VehicleInfo vehicle_info_;
 
 protected:
@@ -79,6 +88,7 @@ protected:
   autoware::route_handler::RouteHandler route_handler_;
 
   DefaultPlannerParameters param_;
+  std::shared_ptr<const vehicle_kinematics::VehicleModel> vehicle_model_;
 
   // goal_footprint is only set once is_goal_valid() reaches the footprint computation (see
   // PlanResult::goal_footprint).
@@ -87,6 +97,7 @@ protected:
     bool is_valid;
     std::optional<autoware_utils_geometry::LinearRing2d> goal_footprint;
     std::optional<std::string> warning_message;
+    std::optional<std::vector<autoware_utils_geometry::Polygon2d>> goal_footprints{};
   };
 
   /**
@@ -102,6 +113,10 @@ protected:
   [[nodiscard]] bool check_goal_footprint_inside_lanes(
     const lanelet::ConstLanelets & lanelets_near_goal,
     const autoware_utils_geometry::Polygon2d & goal_footprint) const;
+
+  [[nodiscard]] bool check_goal_footprints_inside_lanes(
+    const lanelet::ConstLanelets & lanelets_near_goal,
+    const std::vector<autoware_utils_geometry::Polygon2d> & goal_footprints) const;
 
   /**
    * @brief return true if (1)the goal is in parking area or (2)the goal is on the lanes and the
