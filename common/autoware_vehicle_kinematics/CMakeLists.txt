@@ -6,9 +6,12 @@ autoware_package()
 
 ament_auto_add_library(autoware_vehicle_kinematics SHARED
   src/ackermann.cpp
+  src/vehicle_model.cpp
 )
 
 if(BUILD_TESTING)
+  ament_auto_add_gtest(test_vehicle_model test/test_vehicle_model.cpp)
+  target_link_libraries(test_vehicle_model autoware_vehicle_kinematics)
   ament_auto_add_gtest(test_ackermann test/test_ackermann.cpp)
   target_link_libraries(test_ackermann autoware_vehicle_kinematics)
 endif()

@@ -92,3 +92,38 @@ void predict(const autoware::vehicle_info_utils::VehicleInfo & info)
   // Use polygons for spatial queries.
 }
 ```
+
+## Vehicle model interface
+
+`vehicle_model.hpp` provides `VehicleModel`, a model-independent interface for capabilities,
+steady-state steering relations, prediction, and a list of rigid-body footprints. `State` holds
+the base pose and joint angles; `Input` holds velocity and steering input in radians.
+`AckermannModel` stores `AckermannParams` and delegates to the existing free functions without
+changing their numerical results. It requires no ROS node.
+
+| Functions                                                                        | Purpose                                                       |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `max_curvature`, `min_turning_radius`                                            | Model capabilities                                            |
+| `curvature_from_steer_angle`, `steer_angle_from_curvature`                       | Curvature and steering conversion                             |
+| `turning_radius_from_steer_angle`, `steer_angle_from_turning_radius`             | Radius and steering conversion                                |
+| `yaw_rate_from_steer_angle`                                                      | Steady-state yaw rate                                         |
+| `lateral_acceleration_from_steer_angle`, `steer_angle_from_lateral_acceleration` | Steady-state lateral acceleration conversion                  |
+| `step`                                                                           | Predict one state                                             |
+| `propagate`                                                                      | Apply virtual `step` repeatedly, including the initial state  |
+| `footprints`                                                                     | One polygon per body at the given pose, with optional margins |
+| `AckermannModel::params`                                                         | Read the stored Ackermann parameters                          |
+
+```cpp
+#include <autoware/vehicle_kinematics/vehicle_model.hpp>
+
+namespace k = autoware::vehicle_kinematics;
+const k::AckermannModel model(k::AckermannParams{2.7, 0.6, 1.5, 0.8, 0.9, 0.1, 0.2});
+const k::VehicleModel & vehicle = model;
+const auto steering = vehicle.steer_angle_from_curvature(0.1);
+const auto next = vehicle.step(k::State{}, 2.0, steering, 0.1);
+const auto polygons = vehicle.footprints(next);
+```
+
+Both `propagate` overloads return N+1 states. The per-input time interval overload returns an
+empty vector when the input and interval counts differ. `footprints(state)` is a non-virtual
+convenience overload that supplies zero margins to the virtual two-argument function.
